@@ -1,7 +1,11 @@
 #!/usr/bin/env sh
+# Builds and starts the Task Manager console application.
+# Usage: ./run.sh [data-directory]      (default: ./data)
 
 set -eu
 
 cd "$(dirname "$0")"
 
-echo "The application entry point com.taskmanager.Main will be added in Part 10."
+./build.sh
+
+java -cp out/main com.taskmanager.Main "$@"

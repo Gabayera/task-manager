@@ -1,6 +1,13 @@
 @echo off
+rem Builds and starts the Task Manager console application.
+rem Usage: run.bat [data-directory]      (default: .\data)
 setlocal
 
 cd /d "%~dp0"
 
-echo The application entry point com.taskmanager.Main will be added in Part 10.
+call build.bat
+if errorlevel 1 exit /b 1
+
+java -cp "out\main" com.taskmanager.Main %*
+
+exit /b %ERRORLEVEL%
