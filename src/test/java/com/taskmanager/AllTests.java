@@ -13,6 +13,7 @@ import com.taskmanager.service.AuthServiceTest;
 import com.taskmanager.service.CategoryServiceTest;
 import com.taskmanager.service.ReminderServiceTest;
 import com.taskmanager.service.TaskServiceTest;
+import com.taskmanager.presentation.ConsoleUITest;
 import com.taskmanager.testframework.TestCase;
 import com.taskmanager.testframework.TestFrameworkTest;
 import com.taskmanager.util.ConsoleIOTest;
@@ -46,6 +47,7 @@ public final class AllTests {
                 AuthServiceTest.class,
                 CategoryServiceTest.class,
                 TaskServiceTest.class,
-                ReminderServiceTest.class);
+                ReminderServiceTest.class,
+                ConsoleUITest.class);
     }
 }
