@@ -13,7 +13,10 @@ import java.util.Optional;
 
 public class FileUserRepository implements UserRepository {
     private final Path path;
+    private static final String COLUMNS = "id|username|passwordHash|salt|createdAt";
+
     private final List<User> users = new ArrayList<>();
+    private IdCounter idCounter;
 
     public FileUserRepository(Path path) {
         this.path = path;
@@ -22,15 +25,13 @@ public class FileUserRepository implements UserRepository {
 
     private void load() {
         try {
-            List<String> lines = FileStorage.readLines(path);
-            if (lines.isEmpty()) return;
-
-            for (int i = 1; i < lines.size(); i++) { // Skip header
-                String line = lines.get(i);
+            DataFile.Content content = DataFile.read(path);
+            for (DataFile.Line record : content.records()) {
+                String line = record.text();
                 try {
                     String[] parts = line.split("\\|", -1);
                     if (parts.length != 5) {
-                        System.err.println("Skipping malformed user line: " + line);
+                        DataFile.warnSkipped(path, record, "expected 5 fields, found " + parts.length);
                         continue;
                     }
                     users.add(new User(
@@ -41,9 +42,10 @@ public class FileUserRepository implements UserRepository {
                             LocalDateTime.parse(parts[4])
                     ));
                 } catch (Exception e) {
-                    System.err.println("Error parsing user line: " + line + " - " + e.getMessage());
+                    DataFile.warnSkipped(path, record, e.getMessage());
                 }
             }
+            idCounter = new IdCounter("U", content.nextId(), users.stream().map(User::getId).toList());
         } catch (IOException e) {
             throw new StorageException("Failed to load users", e);
         }
@@ -51,7 +53,6 @@ public class FileUserRepository implements UserRepository {
 
     private void saveToFile() {
         List<String> lines = new ArrayList<>();
-        lines.add("# v1");
         for (User u : users) {
             lines.add(String.join("|",
                     FileStorage.escape(u.getId()),
@@ -62,7 +63,7 @@ public class FileUserRepository implements UserRepository {
             ));
         }
         try {
-            FileStorage.writeLines(path, lines);
+            DataFile.write(path, idCounter.peek(), COLUMNS, lines);
         } catch (IOException e) {
             throw new StorageException("Failed to save users", e);
         }
@@ -83,5 +84,10 @@ public class FileUserRepository implements UserRepository {
         users.removeIf(u -> u.getId().equals(user.getId()) || u.getUsername().equals(user.getUsername()));
         users.add(user);
         saveToFile();
+    }
+
+    @Override
+    public String nextId() {
+        return idCounter.next();
     }
 }
