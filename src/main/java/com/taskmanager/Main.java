@@ -8,11 +8,13 @@ import com.taskmanager.persistence.FileUserRepository;
 import com.taskmanager.persistence.TaskRepository;
 import com.taskmanager.persistence.UserRepository;
 import com.taskmanager.presentation.ConsoleUI;
+import com.taskmanager.presentation.LineTerminal;
+import com.taskmanager.presentation.RawTerminal;
+import com.taskmanager.presentation.Terminal;
 import com.taskmanager.service.AuthService;
 import com.taskmanager.service.CategoryService;
 import com.taskmanager.service.ReminderService;
 import com.taskmanager.service.TaskService;
-import com.taskmanager.util.ConsoleIO;
 
 import java.nio.file.Path;
 
@@ -23,8 +25,10 @@ import java.nio.file.Path;
  * their file-based implementations (architecture.md, Section 4.2). It builds
  * the objects, wires them together and starts the console UI.</p>
  *
- * <p>Usage: {@code java -cp out/main com.taskmanager.Main [data-directory]}.
- * The data directory defaults to {@code ./data} and is created if needed.</p>
+ * <p>Usage: {@code java -cp out/main com.taskmanager.Main [--plain] [data-directory]}.
+ * The data directory defaults to {@code ./data} and is created if needed.
+ * In a Linux/macOS terminal the interactive mode (arrow keys, Tab completion)
+ * is used; {@code --plain} forces the simple line-by-line mode.</p>
  */
 public final class Main {
 
@@ -34,10 +38,23 @@ public final class Main {
     /**
      * Starts the application.
      *
-     * @param args optional first argument: path of the data directory
+     * @param args {@code [--plain] [data-directory]}
      */
     public static void main(String[] args) {
-        Path dataDir = Path.of(args.length > 0 ? args[0] : "data");
+        boolean plain = false;
+        String dir = "data";
+        for (String arg : args) {
+            if (arg.equals("--plain")) {
+                plain = true;
+            } else if (arg.equals("--help") || arg.equals("-h")) {
+                System.out.println("Usage: run.sh [--plain] [data-directory]   (default: ./data)");
+                System.out.println("  --plain   simple line mode (no arrow keys / Tab completion)");
+                return;
+            } else {
+                dir = arg;
+            }
+        }
+        Path dataDir = Path.of(dir);
 
         UserRepository users;
         TaskRepository tasks;
@@ -58,7 +75,14 @@ public final class Main {
         CategoryService categoryService = new CategoryService(categories);
         ReminderService reminderService = new ReminderService(tasks);
 
-        ConsoleIO io = new ConsoleIO(System.in, System.out);
-        new ConsoleUI(io, authService, taskService, categoryService, reminderService).run();
+        Terminal terminal = plain ? null : RawTerminal.tryCreate().orElse(null);
+        if (terminal == null) {
+            terminal = new LineTerminal(System.in, System.out);
+        }
+        try {
+            new ConsoleUI(terminal, authService, taskService, categoryService, reminderService).run();
+        } finally {
+            terminal.close();
+        }
     }
 }
