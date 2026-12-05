@@ -3,7 +3,6 @@ package com.taskmanager.service;
 import com.taskmanager.domain.Category;
 import com.taskmanager.exception.ValidationException;
 import com.taskmanager.persistence.CategoryRepository;
-import com.taskmanager.util.IdGenerator;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,12 +30,7 @@ public class CategoryService {
             }
         }
 
-        List<String> existingIds = new ArrayList<>();
-        for (Category c : existingCategories) {
-            existingIds.add(c.getId());
-        }
-        
-        String id = IdGenerator.getNextId("C", existingIds);
+        String id = categoryRepository.nextId(); // unique across users, never reused
         Category category = new Category(id, userId, name, color);
         categoryRepository.save(category);
         return category;
