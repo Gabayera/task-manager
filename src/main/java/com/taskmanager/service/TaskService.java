@@ -9,7 +9,6 @@ import com.taskmanager.persistence.CategoryRepository;
 import com.taskmanager.persistence.TaskRepository;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 
 public class TaskService {

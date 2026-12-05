@@ -6,8 +6,7 @@ import com.taskmanager.exception.ValidationException;
 import com.taskmanager.persistence.UserRepository;
 import com.taskmanager.util.PasswordHasher;
 
-import java.util.ArrayList;
-import java.util.List;
+
 import java.util.Optional;
 
 public class AuthService {

@@ -1,7 +1,6 @@
 package com.taskmanager.demo;
 
 import com.taskmanager.domain.Priority;
-import com.taskmanager.domain.Status;
 import com.taskmanager.domain.Task;
 import com.taskmanager.persistence.FileCategoryRepository;
 import com.taskmanager.persistence.FileTaskRepository;

@@ -4,7 +4,6 @@ import com.taskmanager.domain.Category;
 import com.taskmanager.exception.ValidationException;
 import com.taskmanager.persistence.CategoryRepository;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class CategoryService {
