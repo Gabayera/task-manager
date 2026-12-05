@@ -4,7 +4,6 @@ import com.taskmanager.domain.User;
 import com.taskmanager.exception.AuthenticationException;
 import com.taskmanager.exception.ValidationException;
 import com.taskmanager.persistence.UserRepository;
-import com.taskmanager.util.IdGenerator;
 import com.taskmanager.util.PasswordHasher;
 
 import java.util.ArrayList;
@@ -35,13 +34,7 @@ public class AuthService {
             throw new ValidationException("Username already taken");
         }
 
-        var allUsers = userRepository.findAll();
-        List<String> existingIds = new ArrayList<>();
-        for (User u : allUsers) {
-            existingIds.add(u.getId());
-        }
-
-        String id = IdGenerator.getNextId("U", existingIds);
+        String id = userRepository.nextId();
 
         String salt = PasswordHasher.generateSalt();
         String hashedPassword = PasswordHasher.hash(password, salt);

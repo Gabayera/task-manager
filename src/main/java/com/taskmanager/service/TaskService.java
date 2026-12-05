@@ -7,7 +7,6 @@ import com.taskmanager.domain.Task;
 import com.taskmanager.exception.ValidationException;
 import com.taskmanager.persistence.CategoryRepository;
 import com.taskmanager.persistence.TaskRepository;
-import com.taskmanager.util.IdGenerator;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -34,13 +33,9 @@ public class TaskService {
 
         validateCategory(userId, categoryId);
 
-        List<Task> existingTasks = taskRepository.findAllByUserId(userId);
-        List<String> existingIds = new ArrayList<>();
-
-        for (Task task : existingTasks) {
-            existingIds.add(task.getId());
-        }
-        String newId = IdGenerator.getNextId("T", existingIds);
+        // Ids come from the repository's persistent counter: unique across all
+        // users and never reused after a delete (Rule 6.3.4).
+        String newId = taskRepository.nextId();
 
         Task.Builder builder = Task.builder(newId, userId, title)
                 .description(description)
