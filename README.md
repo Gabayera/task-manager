@@ -18,6 +18,7 @@ A single-user, console-oriented task management application written in pure **Ja
 - [Domain Model](#domain-model)
 - [Getting Started](#getting-started)
 - [Assignment 6 — Reminder Feature](#assignment-6--reminder-feature)
+- [Assignment 7 — Executable Version & Data Persistence](#assignment-7--executable-version--data-persistence)
 - [Usage](#usage)
 - [Data Persistence](#data-persistence)
 - [Non-Functional Requirements](#non-functional-requirements)
@@ -132,18 +133,23 @@ Four layers, each depending only on the layer beneath it:
 task-manager/
 ├── src/
 │   └── main/java/com/taskmanager/
-│       ├── ui/            # ConsoleUI
-│       ├── service/       # AuthService, TaskService, ReminderService, ReportService
+│       ├── Main.java      # entry point: wires repositories, services and UI
+│       ├── presentation/  # ConsoleUI, RawTerminal (arrow keys), LineTerminal (plain)
+│       ├── service/       # AuthService, TaskService, CategoryService, ReminderService
 │       ├── domain/        # User, Task, Category, Tag, Priority, Status
-│       └── persistence/   # UserRepository, TaskRepository,
-│                          # FileUserRepository, FileTaskRepository, FileStorage
+│       ├── persistence/   # repository interfaces, File*Repository, DataFile, IdCounter
+│       ├── exception/     # TaskManagerException and subclasses
+│       └── util/          # FileStorage, PasswordHasher, ConsoleIO, IdGenerator
+│   └── test/java/com/taskmanager/   # unit tests + mini test framework
 ├── docs/
 │   └── diagrams/          # use case, activity, class, ER diagrams (Appendices A–D)
 ├── data/                  # created at runtime
 │   ├── users.dat
 │   ├── tasks.dat
 │   └── categories.dat
+├── build.sh  test.sh  run.sh  view-data.sh     (+ .bat versions for Windows)
 ├── README.md
+├── CHANGELOG.md
 └── LICENSE
 ```
 
@@ -192,8 +198,18 @@ build.bat           # Windows
 
 ### Run
 
-The full console application (`ConsoleUI` / `Main`) is planned for a later part and is **not wired up yet** (`run.sh` only prints a notice).
-The feature delivered for Assignment 6 can be run on its own. See [Assignment 6 — Reminder Feature](#assignment-6--reminder-feature).
+```bash
+./run.sh                 # Linux / macOS: builds, then starts the app
+run.bat                  # Windows
+./run.sh --plain         # simple numbered menus (no arrow keys)
+./run.sh my-data         # use another data folder instead of ./data
+```
+
+In a Linux/macOS terminal the app uses arrow-key menus, Tab completion and colours. On Windows, in IDE run windows and with piped input it switches to numbered menus automatically.
+If the terminal looks broken after the app was killed, type `stty sane`.
+
+Implemented so far: register, log in/out, create, list, show, update, change status, delete tasks, categories, tags on tasks, reminders.
+Search/filter, statistics and "list tags in use" show *not implemented yet*.
 
 ### Run the unit tests
 
@@ -203,7 +219,7 @@ test.bat            # Windows
 ```
 
 `test.sh` builds the project and runs every test class registered in `src/test/java/com/taskmanager/AllTests.java`.
-Each test prints `PASS`/`FAIL`, then a summary line such as `70 passed, 0 failed, 70 total`. The exit code is non-zero if any test fails.
+Each test prints `PASS`/`FAIL`, then a summary line such as `100 passed, 0 failed, 100 total`. The exit code is non-zero if any test fails.
 
 To run a single test class:
 
@@ -279,6 +295,55 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the full list of changes.
 
 ---
 
+## Assignment 7 — Executable Version & Data Persistence
+
+| Deliverable | Where |
+|-------------|-------|
+| Executable application | `./run.sh` (Windows `run.bat`), see [Run](#run) |
+| Runnable tests | `./test.sh` (Windows `test.bat`): **100 tests**, see [Run the unit tests](#run-the-unit-tests) |
+| Data persisted in files | `./data/*.dat`, see [Data Persistence](#data-persistence) |
+| Inspect the stored data | any text editor, or `./view-data.sh`, see [Viewing the data](#viewing-the-data) |
+
+**Feature implemented for this assignment: persistent id counter (data-model.md §4–5, Rule 6.3.4).**
+Each data file now stores a `# next-id:` counter in its header. New ids come from this counter, so they are unique across all users and never reused, not even after a delete and a restart.
+
+This also fixes a data-loss bug. Ids used to be computed from the current user's own records only, so the second user's first task also got `T1001`, and saving it **overwrote the first user's task** in `tasks.dat`. The same happened with categories.
+
+Other changes:
+- Each file has a `# columns:` header line, so it is readable in a text editor.
+- Skipped (malformed) lines are reported with their line number.
+- Files written by older versions still load.
+- `FileCategoryRepository.delete(Category)` now actually deletes.
+
+**Tests:** `src/test/java/com/taskmanager/persistence/PersistenceTest.java` (10 tests). Each "restart" creates new repository objects on the same files, which is what `Main` does when the program starts again. The tests check:
+
+| Test | Checks |
+|------|--------|
+| `testDataSurvivesRestart` | user, category and task created in one run are found in the next |
+| `testFileIsReadableTextWithHeader` | exact file content: version, counter, column names, record |
+| `testIdsAreNeverReusedAfterDeleteAndRestart` | delete `T1002`, restart, so the next id is `T1003` |
+| `testTwoUsersDoNotOverwriteEachOther` | regression test for the data-loss bug |
+| `testOldFileWithoutCounterStillLoads` | files from older versions still work |
+| `testCounterIsNeverBelowHighestStoredId` | a hand-edited counter cannot cause duplicates |
+| `testUnsupportedFormatVersionIsRejected` | **error:** `# v2` file → `StorageException` |
+| `testInvalidCounterIsRejected` | **error:** `# next-id: abc` → `StorageException` |
+| `testMalformedRecordIsSkippedOthersLoad` | **error:** a broken line is skipped and reported; the others load |
+| `testDeleteCategoryObjectRemovesItFromFile` | regression test for `delete(Category)` |
+
+Run only these tests:
+
+```bash
+./build.sh && java -cp out/main:out/test com.taskmanager.testframework.TestRunner com.taskmanager.persistence.PersistenceTest
+```
+
+**Try it yourself:**
+1. Run `./run.sh`, register two users, and create a task with each.
+2. Quit with `0`.
+3. Run `./view-data.sh`: both tasks are there, with different ids.
+4. Start the app again and log in: your tasks are still there.
+
+---
+
 ## Usage
 
 A typical session:
@@ -305,7 +370,7 @@ Tags (comma separated): design,srs
 ```
 
 **Notes**
-- Commands are selected by number from the menu; `0` prints help.
+- Choose menu entries with ↑/↓ and Enter, or press the number; `0` prints help. Esc goes back, Tab completes, Ctrl+D quits.
 - The reminder check runs at start-up and at the beginning of each main-menu cycle.
 - Invalid input never terminates the program — an error message states the cause and the expected input.
 
@@ -313,29 +378,67 @@ Tags (comma separated): design,srs
 
 ## Data Persistence
 
-Data lives in three pipe-delimited UTF-8 text files. The first line of each file is a **format version header**.
+### Where the data is stored
 
-**`users.dat`**
-```
+All data is kept in **three UTF-8 text files** in the `data/` folder next to the project, created on first use:
+
+| File | Contents |
+|------|----------|
+| `data/users.dat` | accounts: id, username, **salted SHA-256 password hash** (never the password), salt, creation time |
+| `data/categories.dat` | categories of every user |
+| `data/tasks.dat` | tasks of every user |
+
+- **Saving:** every change is written to disk immediately, so nothing is lost when the program ends.
+- **Another folder:** `./run.sh other-folder` uses another folder.
+- **Starting fresh:** to reset, quit the app and delete the `data/` folder.
+- **Git:** `data/` is in `.gitignore`, so personal data is never committed.
+
+### File format
+
+One record per line, fields separated by `|`. Every file starts with three header lines:
+
+```text
 # v1
-U1001|alice|9f2c...|3b71...|2025-01-15
+# next-id: 1004
+# columns: id|userId|title|description|dueDate|priority|status|categoryId|tags|createdAt|completedAt
+T1001|U1001|Write SRS|Chapter 1-8|2026-12-10|HIGH|TODO|C1001|design,srs|2026-12-05T22:08:00.98|
+T1003|U1002|Buy milk||||MEDIUM|DONE|||2026-12-05T22:09:12.41|2026-12-05T22:15:03.10
 ```
 
-**`tasks.dat`**
-```
-# v1
-T2001|U1001|Write SRS|Chapter 1-8|2025-02-01|HIGH|TODO|C3001|design,srs|2025-01-16|
+| Header line | Meaning |
+|-------------|---------|
+| `# v1` | Format version. An unknown version is rejected instead of being misread. |
+| `# next-id:` | Number of the next id. It only increases, so a deleted id (here `T1002`) is never reused. |
+| `# columns:` | Column names, for people reading the file. |
+
+- **Escaping:** `|` inside a text is stored as `\p`.
+- **Empty fields:** stay empty, so an unfinished task's line ends with `|`.
+- **Write safety (NFR-03):** every write goes to `<file>.tmp` and is then moved over the original with an **atomic move**. A crash leaves either the old or the new file, never a half-written one.
+- **Broken lines:** a line that cannot be read, for example after a bad hand edit, is skipped with a warning that names the line number. The rest of the file still loads.
+
+### Viewing the data
+
+The files are plain text, so any text editor can open them:
+
+```bash
+cat data/tasks.dat                 # terminal
+code data/tasks.dat                # VS Code (or gedit, nano, Notepad on Windows)
+./view-data.sh                     # all three files as aligned tables
+./view-data.sh my-data             # tables for another data folder
 ```
 
-**`categories.dat`**
-```
-# v1
-C3001|U1001|University|#3366cc
+`./view-data.sh` output:
+
+```text
+== data/tasks.dat
+id     userId  title       description  dueDate     priority  status  categoryId  tags        createdAt                 completedAt
+-----  ------  ----------  -----------  ----------  --------  ------  ----------  ----------  ------------------------  -----------
+T1001  U1001   Write SRS   Chapter 1-8  2026-12-10  HIGH      TODO    C1001       design,srs  2026-12-05T22:08:00.98
+(1 record; next id number: 1004)
 ```
 
-**Escaping:** the delimiter `|` is escaped as `\p` on write and unescaped on read.
-
-**Write safety:** every write goes to a temporary file followed by an **atomic move**, so a crash or power loss never leaves a partially written file.
+In VS Code, the *Rainbow CSV* extension can show the files as columns: choose `|` as the separator.
+Editing the files by hand works while the app is **not** running. The app reads them only at start-up and rewrites them on every change.
 
 ---
 
