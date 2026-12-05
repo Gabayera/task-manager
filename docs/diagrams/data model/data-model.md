@@ -118,7 +118,10 @@ Three UTF-8 text files, one record per line, fields separated by `|`.
 
 - Line 1: format version `# v1`
 - Line 2: id counter `# next-id: <number>`
-- From line 3: records
+- Line 3: column names `# columns: <name>|<name>|...` (for people reading the file; ignored on load)
+- From line 4: records
+
+Every line starting with `#` is a header line and blank lines are ignored on load, so files from older versions without the counter or the column line still load; the counter then starts after the highest stored id.
 
 The delimiter `|` inside a field is written as `\p` and a backslash as `\\`; both are reversed on read.
 
@@ -127,6 +130,7 @@ The delimiter `|` inside a field is written as `\p` and a backslash as `\\`; bot
 ```text
 # v1
 # next-id: 1002
+# columns: id|username|passwordHash|salt|createdAt
 U1001|alice|9f2c...|3b71...|2026-10-20
 ```
 
@@ -135,6 +139,7 @@ U1001|alice|9f2c...|3b71...|2026-10-20
 ```text
 # v1
 # next-id: 3002
+# columns: id|userId|name|color
 C3001|U1001|University|#3366cc
 ```
 
@@ -143,6 +148,7 @@ C3001|U1001|University|#3366cc
 ```text
 # v1
 # next-id: 2003
+# columns: id|userId|title|description|dueDate|priority|status|categoryId|tags|createdAt|completedAt
 T2001|U1001|Write SRS|Chapter 1-8|2026-11-15|HIGH|DONE|C3001|design,srs|2026-11-02|2026-11-08T14:30:00
 T2002|U1001|Draw class diagram||2026-11-12|MEDIUM|TODO|C3001|design|2026-11-09|
 ```
