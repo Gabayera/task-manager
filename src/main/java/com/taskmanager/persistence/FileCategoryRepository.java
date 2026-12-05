@@ -12,7 +12,10 @@ import java.util.stream.Collectors;
 
 public class FileCategoryRepository implements CategoryRepository {
     private final Path path;
+    private static final String COLUMNS = "id|userId|name|color";
+
     private final List<Category> categories = new ArrayList<>();
+    private IdCounter idCounter;
 
     public FileCategoryRepository(Path path) {
         this.path = path;
@@ -21,16 +24,13 @@ public class FileCategoryRepository implements CategoryRepository {
 
     private void load() {
         try {
-            List<String> lines = FileStorage.readLines(path);
-            if (lines.isEmpty())
-                return;
-
-            for (int i = 1; i < lines.size(); i++) {
-                String line = lines.get(i);
+            DataFile.Content content = DataFile.read(path);
+            for (DataFile.Line record : content.records()) {
+                String line = record.text();
                 try {
                     String[] parts = line.split("\\|", -1);
                     if (parts.length != 4) {
-                        System.err.println("Skipping malformed category line: " + line);
+                        DataFile.warnSkipped(path, record, "expected 4 fields, found " + parts.length);
                         continue;
                     }
                     categories.add(new Category(
@@ -39,9 +39,10 @@ public class FileCategoryRepository implements CategoryRepository {
                             FileStorage.unescape(parts[2]),
                             FileStorage.unescape(parts[3])));
                 } catch (Exception e) {
-                    System.err.println("Error parsing category line: " + line + " - " + e.getMessage());
+                    DataFile.warnSkipped(path, record, e.getMessage());
                 }
             }
+            idCounter = new IdCounter("C", content.nextId(), categories.stream().map(Category::getId).toList());
         } catch (IOException e) {
             throw new StorageException("Failed to load categories", e);
         }
@@ -49,7 +50,6 @@ public class FileCategoryRepository implements CategoryRepository {
 
     private void saveToFile() {
         List<String> lines = new ArrayList<>();
-        lines.add("# v1");
         for (Category c : categories) {
             lines.add(String.join("|",
                     FileStorage.escape(c.getId()),
@@ -58,7 +58,7 @@ public class FileCategoryRepository implements CategoryRepository {
                     FileStorage.escape(c.getColor())));
         }
         try {
-            FileStorage.writeLines(path, lines);
+            DataFile.write(path, idCounter.peek(), COLUMNS, lines);
         } catch (IOException e) {
             throw new StorageException("Failed to save categories", e);
         }
@@ -83,12 +83,17 @@ public class FileCategoryRepository implements CategoryRepository {
 
     @Override
     public void delete(Category category) {
-
+        delete(category.getId());
     }
 
     @Override
     public void delete(String id) {
         categories.removeIf(c -> c.getId().equals(id));
         saveToFile();
+    }
+
+    @Override
+    public String nextId() {
+        return idCounter.next();
     }
 }
