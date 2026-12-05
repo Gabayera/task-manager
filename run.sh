@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Builds and starts the Task Manager console application.
-# Usage: ./run.sh [data-directory]      (default: ./data)
+# Usage: ./run.sh [--plain] [data-directory]      (default: ./data)
 
 set -eu
 
