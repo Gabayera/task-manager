@@ -15,7 +15,11 @@ import java.util.stream.Collectors;
 
 public class FileTaskRepository implements TaskRepository {
     private final Path path;
+    private static final String COLUMNS =
+            "id|userId|title|description|dueDate|priority|status|categoryId|tags|createdAt|completedAt";
+
     private final List<Task> tasks = new ArrayList<>();
+    private IdCounter idCounter;
 
     public FileTaskRepository(Path path) {
         this.path = path;
@@ -24,15 +28,13 @@ public class FileTaskRepository implements TaskRepository {
 
     private void load() {
         try {
-            List<String> lines = FileStorage.readLines(path);
-            if (lines.isEmpty()) return;
-
-            for (int i = 1; i < lines.size(); i++) {
-                String line = lines.get(i);
+            DataFile.Content content = DataFile.read(path);
+            for (DataFile.Line record : content.records()) {
+                String line = record.text();
                 try {
                     String[] parts = line.split("\\|", -1);
                     if (parts.length != 11) {
-                        System.err.println("Skipping malformed task line: " + line);
+                        DataFile.warnSkipped(path, record, "expected 11 fields, found " + parts.length);
                         continue;
                     }
 
@@ -66,9 +68,10 @@ public class FileTaskRepository implements TaskRepository {
                     tasks.add(builder.build());
 
                 } catch (Exception e) {
-                    System.err.println("Error parsing task line: " + line + " - " + e.getMessage());
+                    DataFile.warnSkipped(path, record, e.getMessage());
                 }
             }
+            idCounter = new IdCounter("T", content.nextId(), tasks.stream().map(Task::getId).toList());
         } catch (IOException e) {
             throw new StorageException("Failed to load tasks", e);
         }
@@ -76,7 +79,6 @@ public class FileTaskRepository implements TaskRepository {
 
     private void saveToFile() {
         List<String> lines = new ArrayList<>();
-        lines.add("# v1");
         for (Task t : tasks) {
             String tagsStr = t.getTags().stream()
                     .map(tag -> FileStorage.escape(tag.name()))
@@ -97,7 +99,7 @@ public class FileTaskRepository implements TaskRepository {
             ));
         }
         try {
-            FileStorage.writeLines(path, lines);
+            DataFile.write(path, idCounter.peek(), COLUMNS, lines);
         } catch (IOException e) {
             throw new StorageException("Failed to save tasks", e);
         }
@@ -124,5 +126,10 @@ public class FileTaskRepository implements TaskRepository {
     public void delete(String id) {
         tasks.removeIf(t -> t.getId().equals(id));
         saveToFile();
+    }
+
+    @Override
+    public String nextId() {
+        return idCounter.next();
     }
 }
