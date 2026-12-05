@@ -9,7 +9,6 @@ import com.taskmanager.service.ReminderService;
 import com.taskmanager.service.TaskService;
 import com.taskmanager.testframework.Assert;
 import com.taskmanager.testframework.TestCase;
-import com.taskmanager.util.ConsoleIO;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -76,14 +75,17 @@ public final class ConsoleUITest extends TestCase {
                 + "1\nnobody\nwrongpass\n"                  // bad login
                 + "2\nbob\nshort\nshort\n"                  // password too short
                 + REGISTER_AND_LOGIN
-                + "3\nT9999\n"                              // unknown task
+                + "3\n"                                     // no tasks yet
+                + "2\nFirst\n\n\n\n\n\n"                       // create one
+                + "3\ndo the homework\n"                     // unknown task id
                 + "2\nX\n\n2025-13-40\n\n\n\n\n"            // bad date, then valid empty
                 + "11\n0\n");
 
         Assert.assertTrue(output.contains("Invalid input"));
         Assert.assertTrue(output.contains("Invalid credentials"));
         Assert.assertTrue(output.contains("cannot be less than 8 characters"));
-        Assert.assertTrue(output.contains("Task not found"));
+        Assert.assertTrue(output.contains("You have no tasks yet"));
+        Assert.assertTrue(output.contains("Task not found: 'do the homework'"));
         Assert.assertTrue(output.contains("Invalid date format"));
         Assert.assertTrue(output.contains("Goodbye."));
     }
@@ -114,11 +116,11 @@ public final class ConsoleUITest extends TestCase {
         FileUserRepository users = new FileUserRepository(dataDir.resolve("users.dat"));
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ConsoleIO io = new ConsoleIO(
+        Terminal terminal = new LineTerminal(
                 new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
                 new PrintStream(out, true, StandardCharsets.UTF_8));
 
-        new ConsoleUI(io, new AuthService(users), new TaskService(tasks, categories),
+        new ConsoleUI(terminal, new AuthService(users), new TaskService(tasks, categories),
                 new CategoryService(categories), new ReminderService(tasks)).run();
 
         return out.toString(StandardCharsets.UTF_8);

@@ -14,6 +14,8 @@ import com.taskmanager.service.CategoryServiceTest;
 import com.taskmanager.service.ReminderServiceTest;
 import com.taskmanager.service.TaskServiceTest;
 import com.taskmanager.presentation.ConsoleUITest;
+import com.taskmanager.persistence.PersistenceTest;
+import com.taskmanager.presentation.RawTerminalTest;
 import com.taskmanager.testframework.TestCase;
 import com.taskmanager.testframework.TestFrameworkTest;
 import com.taskmanager.util.ConsoleIOTest;
@@ -48,6 +50,8 @@ public final class AllTests {
                 CategoryServiceTest.class,
                 TaskServiceTest.class,
                 ReminderServiceTest.class,
-                ConsoleUITest.class);
+                ConsoleUITest.class,
+                PersistenceTest.class,
+                RawTerminalTest.class);
     }
 }

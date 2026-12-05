@@ -143,5 +143,10 @@ public final class ReminderServiceTest extends TestCase {
             tasks.remove(id);
             writes++;
         }
+
+        @Override
+        public String nextId() {
+            return "T" + (1001 + tasks.size());
+        }
     }
 }
