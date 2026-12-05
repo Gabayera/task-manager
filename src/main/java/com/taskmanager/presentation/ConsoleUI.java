@@ -9,11 +9,12 @@ import com.taskmanager.domain.User;
 import com.taskmanager.exception.AuthenticationException;
 import com.taskmanager.exception.StorageException;
 import com.taskmanager.exception.ValidationException;
+import com.taskmanager.presentation.Terminal.MenuItem;
+import com.taskmanager.presentation.Terminal.Style;
 import com.taskmanager.service.AuthService;
 import com.taskmanager.service.CategoryService;
 import com.taskmanager.service.ReminderService;
 import com.taskmanager.service.TaskService;
-import com.taskmanager.util.ConsoleIO;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -25,8 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -38,14 +39,17 @@ import java.util.stream.Collectors;
  * into a readable message by {@link #handleError(RuntimeException)}, so the
  * program never terminates because of bad input (NFR-07).</p>
  *
- * <p>Menu options whose service is not implemented yet print a
- * "not implemented yet" notice and return to the menu.</p>
+ * <p>On an interactive {@link Terminal} tasks, categories, priorities and
+ * statuses are chosen from arrow-key lists; on a plain terminal they are
+ * typed (with Tab completion where available). Menu options whose service
+ * is not implemented yet print a "not implemented yet" notice.</p>
  */
 public class ConsoleUI {
 
     private static final String LINE = "-".repeat(78);
+    private static final int BACK = 0;
 
-    private final ConsoleIO io;
+    private final Terminal term;
     private final AuthService authService;
     private final TaskService taskService;
     private final CategoryService categoryService;
@@ -56,29 +60,30 @@ public class ConsoleUI {
     /**
      * Creates the UI.
      *
-     * @param io              console input/output helper
+     * @param terminal        the terminal to talk to
      * @param authService     registration, login, session
      * @param taskService     task operations
      * @param categoryService category operations
      * @param reminderService due-date reminders
      */
-    public ConsoleUI(ConsoleIO io, AuthService authService, TaskService taskService,
+    public ConsoleUI(Terminal terminal, AuthService authService, TaskService taskService,
                      CategoryService categoryService, ReminderService reminderService) {
-        this.io = Objects.requireNonNull(io, "io");
+        this.term = Objects.requireNonNull(terminal, "terminal");
         this.authService = Objects.requireNonNull(authService, "authService");
         this.taskService = Objects.requireNonNull(taskService, "taskService");
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService");
         this.reminderService = Objects.requireNonNull(reminderService, "reminderService");
     }
 
-    /**
-     * Runs the UI until the user chooses Exit or the input ends.
-     */
+    /** Runs the UI until the user chooses Exit or the input ends. */
     public void run() {
-        io.print("");
-        io.print("==============================");
-        io.print("        TASK MANAGER");
-        io.print("==============================");
+        print("");
+        print(term.style("==============================", Style.CYAN));
+        print(term.style("        TASK MANAGER", Style.BOLD));
+        print(term.style("==============================", Style.CYAN));
+        if (term.isInteractive()) {
+            print(term.style("Arrow keys move, Enter selects, Esc goes back, Tab completes.", Style.DIM));
+        }
         try {
             while (running) {
                 if (authService.isLoggedIn()) {
@@ -88,21 +93,20 @@ public class ConsoleUI {
                 }
             }
         } catch (NoSuchElementException endOfInput) {
-            // Ctrl+D / Ctrl+Z or end of a piped input file.
-            io.print("");
-            io.print("Input closed.");
+            print("");
+            print("Input closed.");
         }
-        io.print("Goodbye.");
+        print("Goodbye.");
     }
 
     // ------------------------------------------------------------------ menus
 
     private void startMenu() {
-        io.print("");
-        io.print(" 1) Log in");
-        io.print(" 2) Register");
-        io.print(" 0) Exit");
-        int choice = io.readInt("> ", 0, 2);
+        print("");
+        int choice = term.select(null, List.of(
+                new MenuItem(1, "Log in"),
+                new MenuItem(2, "Register"),
+                new MenuItem(0, "Exit")), 0);
         switch (choice) {
             case 1 -> safely(this::login);
             case 2 -> safely(this::register);
@@ -113,20 +117,25 @@ public class ConsoleUI {
     private void mainMenu() {
         User user = currentUser();
         int due = reminderService.getReminders(user.getId()).size();
+        String dueText = due + (due == 1 ? " task" : " tasks") + " due";
+        String header = "TASK MANAGER - " + user.getUsername() + " ("
+                + (due > 0 ? term.style(dueText, Style.YELLOW) : dueText) + ")";
 
-        io.print("");
-        io.print("TASK MANAGER - " + user.getUsername()
-                + " (" + due + (due == 1 ? " task" : " tasks") + " due)");
-        io.print("");
-        io.print(" 1) List tasks          6) Search / filter");
-        io.print(" 2) Create task         7) Categories");
-        io.print(" 3) Show task           8) Tags");
-        io.print(" 4) Update task         9) Statistics");
-        io.print(" 5) Delete task        10) Reminders");
-        io.print("                       11) Log out");
-        io.print("                        0) Help");
-        io.print("");
-        int choice = io.readInt("> ", 0, 11);
+        print("");
+        String todo = term.style("  (not implemented yet)", Style.DIM);
+        int choice = term.select(header, List.of(
+                new MenuItem(1, "List tasks"),
+                new MenuItem(2, "Create task"),
+                new MenuItem(3, "Show task"),
+                new MenuItem(4, "Update task"),
+                new MenuItem(5, "Delete task"),
+                new MenuItem(6, "Search / filter" + todo),
+                new MenuItem(7, "Categories"),
+                new MenuItem(8, "Tags"),
+                new MenuItem(9, "Statistics" + todo),
+                new MenuItem(10, "Reminders"),
+                new MenuItem(11, "Log out"),
+                new MenuItem(0, "Help")), -1);
 
         switch (choice) {
             case 1 -> safely(this::listTasks);
@@ -149,20 +158,18 @@ public class ConsoleUI {
     // ------------------------------------------------------------ account
 
     private void register() {
-        io.print("");
-        io.print("-- Register --");
-        String username = io.readString("Username: ");
-        String password = io.readString("Password (min. 8 characters): ");
-        String confirm = io.readString("Repeat password: ");
+        print(term.style("-- Register --", Style.BOLD));
+        String username = term.readLine("Username: ");
+        String password = term.readPassword("Password (min. 8 characters): ");
+        String confirm = term.readPassword("Repeat password: ");
         User user = authService.register(username, password, confirm);
         success("Account '" + user.getUsername() + "' created. You can now log in.");
     }
 
     private void login() {
-        io.print("");
-        io.print("-- Log in --");
-        String username = io.readString("Username: ");
-        String password = io.readString("Password: ");
+        print(term.style("-- Log in --", Style.BOLD));
+        String username = term.readLine("Username: ");
+        String password = term.readPassword("Password: ");
         User user = authService.login(username, password);
         success("Welcome, " + user.getUsername() + ".");
         showReminders(false);
@@ -177,25 +184,22 @@ public class ConsoleUI {
     // -------------------------------------------------------------- tasks
 
     private void listTasks() {
-        List<Task> tasks = new ArrayList<>(taskService.getTasks(userId()));
-        tasks.sort(Comparator.comparing(Task::getId));
+        List<Task> tasks = ownTasks();
         if (tasks.isEmpty()) {
-            io.print("You have no tasks yet. Choose 2 to create one.");
+            print("You have no tasks yet. Choose 2 to create one.");
             return;
         }
         printTable(tasks);
     }
 
     private void createTask() {
-        io.print("");
-        io.print("-- Create task --");
+        print(term.style("-- Create task --", Style.BOLD) + escHint());
         while (true) {
-            String title = io.readString("Title: ");
-            String description = io.readOptionalString("Description (empty = none): ");
-            LocalDate dueDate = io.readDate("Due date (YYYY-MM-DD, empty = none): ");
-            Priority priority = readPriority("Priority (LOW/MEDIUM/HIGH/URGENT, empty = MEDIUM): ",
-                    Priority.MEDIUM);
-            String categoryId = readCategoryId("Category (empty = none): ", null);
+            String title = term.readLine("Title: ");
+            String description = blankToNull(term.readLine("Description (empty = none): "));
+            LocalDate dueDate = readDate("Due date (YYYY-MM-DD, empty = none): ", null, false);
+            Priority priority = choosePriority(Priority.MEDIUM);
+            String categoryId = chooseCategory(null, false);
             List<Tag> tags = readTags("Tags (comma separated, empty = none): ", List.of());
 
             try {
@@ -205,7 +209,7 @@ public class ConsoleUI {
                 return;
             } catch (ValidationException e) {
                 // UC-03 flow 4a: show the error and let the user enter the data again.
-                io.printError(e.getMessage());
+                error(e.getMessage());
                 if (!confirm("Enter the task again?")) {
                     return;
                 }
@@ -214,36 +218,33 @@ public class ConsoleUI {
     }
 
     private void showTask() {
-        Task task = readOwnTask();
+        Task task = pickTask("Show which task?");
         Map<String, String> categoryNames = categoryNames();
 
-        io.print(LINE);
-        io.print(String.format("%-13s %s", "Id:", task.getId()));
-        io.print(String.format("%-13s %s", "Title:", task.getTitle()));
-        io.print(String.format("%-13s %s", "Description:", task.getDescription().orElse("-")));
-        io.print(String.format("%-13s %s%s", "Due date:",
-                task.getDueDate().map(LocalDate::toString).orElse("-"),
-                isOverdue(task) ? "  (! overdue)" : ""));
-        io.print(String.format("%-13s %s", "Priority:", task.getPriority()));
-        io.print(String.format("%-13s %s", "Status:", task.getStatus()));
-        io.print(String.format("%-13s %s", "Category:",
-                task.getCategoryId().map(id -> categoryNames.getOrDefault(id, id)).orElse("-")));
-        io.print(String.format("%-13s %s", "Tags:", formatTags(task.getTags(), "-")));
-        io.print(String.format("%-13s %s", "Created:", task.getCreatedAt().withNano(0)));
-        io.print(String.format("%-13s %s", "Completed:",
-                task.getCompletedAt().map(t -> t.withNano(0).toString()).orElse("-")));
-        io.print(LINE);
+        print(LINE);
+        field("Id:", task.getId());
+        field("Title:", term.style(task.getTitle(), Style.BOLD));
+        field("Description:", task.getDescription().orElse("-"));
+        field("Due date:", task.getDueDate().map(LocalDate::toString).orElse("-")
+                + (isOverdue(task) ? term.style("  ! overdue", Style.RED) : ""));
+        field("Priority:", task.getPriority().toString());
+        field("Status:", task.getStatus().toString());
+        field("Category:", task.getCategoryId().map(id -> categoryNames.getOrDefault(id, id)).orElse("-"));
+        field("Tags:", formatTags(task.getTags(), "-"));
+        field("Created:", task.getCreatedAt().withNano(0).toString());
+        field("Completed:", task.getCompletedAt().map(t -> t.withNano(0).toString()).orElse("-"));
+        print(LINE);
     }
 
     private void updateTaskMenu() {
-        Task task = readOwnTask();
-        io.print("");
-        io.print("-- Update " + task.getId() + " \"" + task.getTitle() + "\" (" + task.getStatus() + ") --");
-        io.print(" 1) Edit details (title, description, due date, priority, category, tags)");
-        io.print(" 2) Change status");
-        io.print(" 3) Mark as done");
-        io.print(" 0) Back");
-        int choice = io.readInt("> ", 0, 3);
+        Task task = pickTask("Update which task?");
+        print("");
+        int choice = term.select("Update " + task.getId() + " \"" + task.getTitle() + "\" ("
+                + task.getStatus() + ")", List.of(
+                new MenuItem(1, "Edit details (title, description, due date, priority, category, tags)"),
+                new MenuItem(2, "Change status"),
+                new MenuItem(3, "Mark as done"),
+                new MenuItem(BACK, "Back")), BACK);
         switch (choice) {
             case 1 -> editDetails(task);
             case 2 -> changeStatus(task);
@@ -256,26 +257,22 @@ public class ConsoleUI {
     }
 
     private void editDetails(Task task) {
-        io.print("Press Enter to keep the current value, or type '-' to clear an optional field.");
+        print(term.style("Press Enter to keep the current value, '-' clears an optional field.", Style.DIM)
+                + escHint());
 
-        String title = io.readOptionalString("Title [" + task.getTitle() + "]: ");
+        String title = blankToNull(term.readLine("Title [" + task.getTitle() + "]: "));
 
         String description = task.getDescription().orElse(null);
-        String descInput = io.readOptionalString("Description [" + task.getDescription().orElse("-") + "]: ");
-        if (descInput != null) {
+        String descInput = term.readLine("Description [" + task.getDescription().orElse("-") + "]: ");
+        if (!descInput.isEmpty()) {
             description = descInput.equals("-") ? null : descInput;
         }
 
-        LocalDate dueDate = readOptionalDate("Due date YYYY-MM-DD ["
+        LocalDate dueDate = readDate("Due date YYYY-MM-DD ["
                 + task.getDueDate().map(LocalDate::toString).orElse("-") + "]: ",
-                task.getDueDate().orElse(null));
-
-        Priority priority = readPriority("Priority [" + task.getPriority() + "]: ", task.getPriority());
-
-        String currentCategory = task.getCategoryId().orElse(null);
-        String categoryId = readCategoryId("Category [" + (currentCategory == null ? "-"
-                : categoryNames().getOrDefault(currentCategory, currentCategory)) + "]: ", currentCategory);
-
+                task.getDueDate().orElse(null), true);
+        Priority priority = choosePriority(task.getPriority());
+        String categoryId = chooseCategory(task.getCategoryId().orElse(null), true);
         List<Tag> tags = readTags("Tags [" + formatTags(task.getTags(), "-") + "]: ",
                 new ArrayList<>(task.getTags()));
 
@@ -285,27 +282,43 @@ public class ConsoleUI {
     }
 
     private void changeStatus(Task task) {
-        List<String> allowed = new ArrayList<>();
+        List<Status> allowed = new ArrayList<>();
         for (Status s : Status.values()) {
             if (task.getStatus().canTransitionTo(s)) {
-                allowed.add(s.name());
+                allowed.add(s);
             }
         }
         if (allowed.isEmpty()) {
-            io.print("Task " + task.getId() + " is " + task.getStatus()
-                    + "; its status can no longer change.");
+            print("Task " + task.getId() + " is " + task.getStatus() + "; its status can no longer change.");
             return;
         }
-        String raw = io.readString("New status (" + String.join(", ", allowed) + "): ");
-        Status target = Status.fromString(raw);
+
+        Status target;
+        if (term.isInteractive()) {
+            List<MenuItem> items = new ArrayList<>();
+            for (int i = 0; i < allowed.size(); i++) {
+                items.add(new MenuItem(i + 1, allowed.get(i).name()));
+            }
+            items.add(new MenuItem(BACK, "Back"));
+            int choice = term.select("New status (now " + task.getStatus() + ")", items, BACK);
+            if (choice == BACK) {
+                return;
+            }
+            target = allowed.get(choice - 1);
+        } else {
+            List<String> names = allowed.stream().map(Status::name).toList();
+            String raw = term.readLine("New status (" + String.join(", ", names) + "): ",
+                    Completer.of(names));
+            target = Status.fromString(raw);
+        }
         Task updated = taskService.changeStatus(task.getId(), target);
         success("Task " + updated.getId() + " is now " + updated.getStatus() + ".");
     }
 
     private void deleteTask() {
-        Task task = readOwnTask();
+        Task task = pickTask("Delete which task?");
         if (!confirm("Delete task " + task.getId() + " \"" + task.getTitle() + "\"?")) {
-            io.print("Nothing deleted.");
+            print("Nothing deleted.");
             return;
         }
         taskService.deleteTask(task.getId());
@@ -315,31 +328,34 @@ public class ConsoleUI {
     // --------------------------------------------------------- categories
 
     private void categoriesMenu() {
-        io.print("");
-        io.print("-- Categories --");
-        io.print(" 1) List   2) Create   3) Rename   4) Delete   0) Back");
-        int choice = io.readInt("> ", 0, 4);
+        print("");
+        int choice = term.select("Categories", List.of(
+                new MenuItem(1, "List"),
+                new MenuItem(2, "Create"),
+                new MenuItem(3, "Rename"),
+                new MenuItem(4, "Delete"),
+                new MenuItem(BACK, "Back")), BACK);
         switch (choice) {
             case 1 -> listCategories();
             case 2 -> {
-                String name = io.readString("Name: ");
-                String color = io.readOptionalString("Color (e.g. #3366cc, empty = default): ");
+                String name = term.readLine("Name: ");
+                String color = blankToNull(term.readLine("Color (e.g. #3366cc, empty = default): "));
                 Category c = categoryService.createCategory(userId(), name, color);
                 success("Category " + c.getId() + " \"" + c.getName() + "\" created.");
             }
             case 3 -> {
-                Category c = readOwnCategory("Category to rename (name or id): ");
-                String newName = io.readString("New name: ");
+                Category c = pickCategory("Rename which category?");
+                String newName = term.readLine("New name [" + c.getName() + "]: ");
                 categoryService.renameCategory(c.getId(), newName);
                 success("Category " + c.getId() + " renamed to \"" + newName.trim() + "\".");
             }
             case 4 -> {
-                Category c = readOwnCategory("Category to delete (name or id): ");
+                Category c = pickCategory("Delete which category?");
                 if (confirm("Delete category \"" + c.getName() + "\"?")) {
                     categoryService.deleteCategory(c.getId());
                     success("Category " + c.getId() + " deleted.");
                 } else {
-                    io.print("Nothing deleted.");
+                    print("Nothing deleted.");
                 }
             }
             default -> { }
@@ -349,41 +365,76 @@ public class ConsoleUI {
     private void listCategories() {
         List<Category> categories = categoryService.getCategories(userId());
         if (categories.isEmpty()) {
-            io.print("You have no categories yet.");
+            print("You have no categories yet.");
             return;
         }
-        io.print(String.format("%-7s %-24s %s", "ID", "NAME", "COLOR"));
+        print(term.style(String.format("%-7s %-24s %s", "ID", "NAME", "COLOR"), Style.BOLD));
         for (Category c : categories) {
-            io.print(String.format("%-7s %-24s %s", c.getId(), cut(c.getName(), 24), c.getColor()));
+            print(String.format("%-7s %-24s %s", c.getId(), cut(c.getName(), 24), c.getColor()));
         }
     }
 
     // --------------------------------------------------------------- tags
 
     private void tagsMenu() {
-        io.print("");
-        io.print("-- Tags --");
-        io.print(" 1) List tags in use   2) Add tag to task   3) Remove tag from task   0) Back");
-        int choice = io.readInt("> ", 0, 3);
+        print("");
+        int choice = term.select("Tags", List.of(
+                new MenuItem(1, "List tags in use" + term.style("  (not implemented yet)", Style.DIM)),
+                new MenuItem(2, "Add tag to task"),
+                new MenuItem(3, "Remove tag from task"),
+                new MenuItem(BACK, "Back")), BACK);
         switch (choice) {
             case 1 -> notImplemented("List tags in use", "TaskService.listTagsInUse(userId)  [FR-13]");
-            case 2, 3 -> {
-                Task task = readOwnTask();
-                Tag tag = new Tag(io.readString("Tag: "));
+            case 2 -> {
+                Task task = pickTask("Add a tag to which task?");
+                Tag tag = new Tag(term.readLine("Tag: ", Completer.of(knownTags())));
                 Set<Tag> tags = new LinkedHashSet<>(task.getTags());
-                boolean changed = (choice == 2) ? tags.add(tag) : tags.remove(tag);
-                if (!changed) {
-                    io.print("Nothing to do: task " + task.getId()
-                            + (choice == 2 ? " already has" : " does not have") + " tag '" + tag.name() + "'.");
+                if (!tags.add(tag)) {
+                    print("Task " + task.getId() + " already has tag '" + tag.name() + "'.");
                     return;
                 }
-                taskService.updateTask(task.getId(), task.getTitle(), task.getDescription().orElse(null),
-                        task.getDueDate().orElse(null), task.getPriority(),
-                        task.getCategoryId().orElse(null), new ArrayList<>(tags));
-                success("Tags of " + task.getId() + ": " + formatTags(tags, "(none)"));
+                saveTags(task, tags);
+            }
+            case 3 -> {
+                Task task = pickTask("Remove a tag from which task?");
+                if (task.getTags().isEmpty()) {
+                    print("Task " + task.getId() + " has no tags.");
+                    return;
+                }
+                Tag tag = pickTag(task);
+                Set<Tag> tags = new LinkedHashSet<>(task.getTags());
+                if (!tags.remove(tag)) {
+                    print("Task " + task.getId() + " does not have tag '" + tag.name() + "'.");
+                    return;
+                }
+                saveTags(task, tags);
             }
             default -> { }
         }
+    }
+
+    private void saveTags(Task task, Set<Tag> tags) {
+        taskService.updateTask(task.getId(), task.getTitle(), task.getDescription().orElse(null),
+                task.getDueDate().orElse(null), task.getPriority(),
+                task.getCategoryId().orElse(null), new ArrayList<>(tags));
+        success("Tags of " + task.getId() + ": " + formatTags(tags, "(none)"));
+    }
+
+    private Tag pickTag(Task task) {
+        List<String> names = task.getTags().stream().map(Tag::name).sorted().toList();
+        if (term.isInteractive()) {
+            List<MenuItem> items = new ArrayList<>();
+            for (int i = 0; i < names.size(); i++) {
+                items.add(new MenuItem(i + 1, names.get(i)));
+            }
+            items.add(new MenuItem(BACK, "Back"));
+            int choice = term.select("Remove which tag?", items, BACK);
+            if (choice == BACK) {
+                throw new InputCancelledException();
+            }
+            return new Tag(names.get(choice - 1));
+        }
+        return new Tag(term.readLine("Tag: ", Completer.of(names)));
     }
 
     // ---------------------------------------------------------- reminders
@@ -391,48 +442,177 @@ public class ConsoleUI {
     /**
      * Prints the reminder list (UC-06). Overdue tasks are marked with "!".
      *
-     * @param onDemand {@code true} when the user chose the menu option; then an
-     *                 empty list is reported. After login an empty list prints
+     * @param onDemand {@code true} when chosen from the menu; then an empty
+     *                 list is reported. After login an empty list prints
      *                 nothing (UC-06 flow 2a).
      */
     private void showReminders(boolean onDemand) {
         List<Task> reminders = reminderService.getReminders(userId());
         if (reminders.isEmpty()) {
             if (onDemand) {
-                io.print("No task is overdue or due within the next 24 hours.");
+                print("No task is overdue or due within the next 24 hours.");
             }
             return;
         }
-        io.print("");
-        io.print("Reminders - overdue (!) or due within 24 hours:");
+        print("");
+        print(term.style("Reminders - overdue (!) or due within 24 hours:", Style.BOLD));
         for (Task t : reminders) {
-            io.print(String.format("  %s %-7s %-32s due %s  [%s]",
-                    reminderService.isOverdue(t) ? "!" : " ",
-                    t.getId(), cut(t.getTitle(), 32), t.getDueDate().orElseThrow(), t.getPriority()));
+            boolean overdue = reminderService.isOverdue(t);
+            String row = String.format("  %s %-7s %-32s due %s  [%s]", overdue ? "!" : " ",
+                    t.getId(), cut(t.getTitle(), 32), t.getDueDate().orElseThrow(), t.getPriority());
+            print(overdue ? term.style(row, Style.RED) : row);
         }
     }
 
     // --------------------------------------------------------------- help
 
     private void showHelp() {
-        io.print("");
-        io.print("HELP");
-        io.print(LINE);
-        io.print(" 1  List tasks       all your tasks as a table; '!' = overdue");
-        io.print(" 2  Create task      only the title is required");
-        io.print(" 3  Show task        all details of one task (enter its id, e.g. T1001)");
-        io.print(" 4  Update task      edit details, change status, or mark as done");
-        io.print("                     status flow: TODO -> IN_PROGRESS -> DONE, CANCELLED from both");
-        io.print(" 5  Delete task      asks for confirmation first");
-        io.print(" 6  Search / filter  by keyword, status, priority, category, due date");
-        io.print(" 7  Categories       list, create, rename, delete");
-        io.print(" 8  Tags             add or remove tags on a task");
-        io.print(" 9  Statistics       tasks per status, overdue count, completion rate");
-        io.print("10  Reminders        tasks overdue or due within 24 hours");
-        io.print("11  Log out");
-        io.print(LINE);
-        io.print("Dates use the format YYYY-MM-DD. Priorities: LOW, MEDIUM, HIGH, URGENT.");
-        io.print("When editing, press Enter to keep a value or type '-' to clear it.");
+        print("");
+        print(term.style("HELP", Style.BOLD));
+        print(LINE);
+        print(" 1  List tasks       all your tasks as a table; '!' = overdue");
+        print(" 2  Create task      only the title is required");
+        print(" 3  Show task        all details of one task");
+        print(" 4  Update task      edit details, change status, or mark as done");
+        print("                     status flow: TODO -> IN_PROGRESS -> DONE, CANCELLED from both");
+        print(" 5  Delete task      asks for confirmation first");
+        print(" 6  Search / filter  by keyword, status, priority, category, due date");
+        print(" 7  Categories       list, create, rename, delete");
+        print(" 8  Tags             add or remove tags on a task");
+        print(" 9  Statistics       tasks per status, overdue count, completion rate");
+        print("10  Reminders        tasks overdue or due within 24 hours");
+        print("11  Log out");
+        print(LINE);
+        print("Dates use the format YYYY-MM-DD. Priorities: LOW, MEDIUM, HIGH, URGENT.");
+        print("When editing, press Enter to keep a value or type '-' to clear it.");
+        if (term.isInteractive()) {
+            print("Keys: Up/Down move in menus and recall earlier input, Enter selects,");
+            print("      number keys jump to a menu entry, Tab completes ids, categories and tags,");
+            print("      Esc or Ctrl+C cancels and goes back, Ctrl+D quits.");
+        } else {
+            print("Tip: run in a Linux/macOS terminal for arrow-key menus and Tab completion.");
+        }
+    }
+
+    // ------------------------------------------------------------ pickers
+
+    /** Lets the user choose one of their tasks; Esc / Back cancels. */
+    private Task pickTask(String title) {
+        List<Task> tasks = ownTasks();
+        if (tasks.isEmpty()) {
+            throw new ValidationException("You have no tasks yet. Choose 2 to create one.");
+        }
+        if (term.isInteractive()) {
+            List<MenuItem> items = new ArrayList<>();
+            for (int i = 0; i < tasks.size(); i++) {
+                Task t = tasks.get(i);
+                String label = String.format("%-7s %-30s %-10s %s", t.getId(), cut(t.getTitle(), 30),
+                        t.getDueDate().map(LocalDate::toString).orElse("-"), t.getStatus());
+                items.add(new MenuItem(i + 1, isOverdue(t) ? term.style(label + " !", Style.RED) : label));
+            }
+            items.add(new MenuItem(BACK, "Back"));
+            int choice = term.select(title, items, BACK);
+            if (choice == BACK) {
+                throw new InputCancelledException();
+            }
+            return tasks.get(choice - 1);
+        }
+
+        String raw = term.readLine("Task id (e.g. " + tasks.get(0).getId() + "): ", () -> tasks.stream()
+                .map(t -> new Completer.Candidate(t.getId(), t.getTitle())).toList());
+        return tasks.stream().filter(t -> t.getId().equalsIgnoreCase(raw)).findFirst()
+                .orElseThrow(() -> new ValidationException("Task not found: '" + raw
+                        + "'. Enter a task id such as " + tasks.get(0).getId()
+                        + " (choose 1 to list your tasks)."));
+    }
+
+    private Category pickCategory(String title) {
+        List<Category> categories = categoryService.getCategories(userId());
+        if (categories.isEmpty()) {
+            throw new ValidationException("You have no categories yet.");
+        }
+        if (term.isInteractive()) {
+            List<MenuItem> items = new ArrayList<>();
+            for (int i = 0; i < categories.size(); i++) {
+                items.add(new MenuItem(i + 1, categories.get(i).getName()));
+            }
+            items.add(new MenuItem(BACK, "Back"));
+            int choice = term.select(title, items, BACK);
+            if (choice == BACK) {
+                throw new InputCancelledException();
+            }
+            return categories.get(choice - 1);
+        }
+        String raw = term.readLine("Category (name or id): ", categoryCompleter(categories));
+        return findCategory(categories, raw);
+    }
+
+    /**
+     * Chooses the category of a task.
+     *
+     * @param current  category id to keep / highlight, or {@code null}
+     * @param editing  {@code true} when updating (empty input keeps {@code current})
+     * @return the chosen category id, or {@code null} for none
+     */
+    private String chooseCategory(String current, boolean editing) {
+        List<Category> categories = categoryService.getCategories(userId());
+        if (term.isInteractive()) {
+            if (categories.isEmpty()) {
+                return null; // nothing to choose
+            }
+            List<MenuItem> items = new ArrayList<>();
+            int initial = BACK;
+            for (int i = 0; i < categories.size(); i++) {
+                items.add(new MenuItem(i + 1, categories.get(i).getName()));
+                if (categories.get(i).getId().equals(current)) {
+                    initial = i + 1;
+                }
+            }
+            items.add(new MenuItem(BACK, "(none)"));
+            int choice = term.select("Category", items, -1, initial);
+            return choice == BACK ? null : categories.get(choice - 1).getId();
+        }
+
+        String currentName = current == null ? "-" : categoryNames().getOrDefault(current, current);
+        String prompt = editing ? "Category [" + currentName + "]: " : "Category (empty = none): ";
+        while (true) {
+            String raw = term.readLine(prompt, categoryCompleter(categories));
+            if (raw.isEmpty()) {
+                return editing ? current : null;
+            }
+            if (raw.equals("-")) {
+                return null;
+            }
+            try {
+                return findCategory(categories, raw).getId();
+            } catch (ValidationException e) {
+                error(e.getMessage());
+            }
+        }
+    }
+
+    private Priority choosePriority(Priority current) {
+        if (term.isInteractive()) {
+            List<MenuItem> items = new ArrayList<>();
+            for (Priority p : Priority.values()) {
+                items.add(new MenuItem(p.ordinal() + 1, p.name()));
+            }
+            int choice = term.select("Priority", items, -1, current.ordinal() + 1);
+            return Priority.values()[choice - 1];
+        }
+        List<String> names = List.of("LOW", "MEDIUM", "HIGH", "URGENT");
+        while (true) {
+            String raw = term.readLine("Priority (LOW/MEDIUM/HIGH/URGENT) [" + current + "]: ",
+                    Completer.of(names));
+            if (raw.isEmpty()) {
+                return current;
+            }
+            try {
+                return Priority.fromString(raw);
+            } catch (ValidationException e) {
+                error(e.getMessage());
+            }
+        }
     }
 
     // ------------------------------------------------------------ helpers
@@ -443,6 +623,8 @@ public class ConsoleUI {
             action.run();
         } catch (NoSuchElementException endOfInput) {
             throw endOfInput;
+        } catch (InputCancelledException cancelled) {
+            print(term.style("(cancelled)", Style.DIM));
         } catch (RuntimeException e) {
             handleError(e);
         }
@@ -456,24 +638,40 @@ public class ConsoleUI {
      */
     protected void handleError(RuntimeException e) {
         if (e instanceof ValidationException || e instanceof AuthenticationException) {
-            io.printError(e.getMessage());
+            error(e.getMessage());
         } else if (e instanceof StorageException) {
-            io.printError("could not save your data (" + e.getMessage()
+            error("could not save your data (" + e.getMessage()
                     + "). Check that the data folder is writable and try again.");
         } else {
-            io.printError("unexpected problem: " + e.getClass().getSimpleName()
+            error("unexpected problem: " + e.getClass().getSimpleName()
                     + (e.getMessage() == null ? "" : " - " + e.getMessage()));
         }
     }
 
     private void notImplemented(String feature, String needed) {
-        io.print("");
-        io.print("[" + feature + "] is not implemented yet.");
-        io.print("  Needed: " + needed);
+        print("");
+        print(term.style("[" + feature + "] is not implemented yet.", Style.YELLOW));
+        print("  Needed: " + needed);
+    }
+
+    private void print(String text) {
+        term.println(text);
+    }
+
+    private void field(String label, String value) {
+        print(String.format("%-13s %s", label, value));
     }
 
     private void success(String message) {
-        io.print(">> " + message);
+        print(term.style(">> ", Style.GREEN) + message);
+    }
+
+    private void error(String message) {
+        print(term.style("Error: ", Style.RED) + message);
+    }
+
+    private String escHint() {
+        return term.isInteractive() ? term.style("   (Esc cancels)", Style.DIM) : "";
     }
 
     private User currentUser() {
@@ -488,38 +686,34 @@ public class ConsoleUI {
         return currentUser().getId();
     }
 
+    private List<Task> ownTasks() {
+        List<Task> tasks = new ArrayList<>(taskService.getTasks(userId()));
+        tasks.sort(Comparator.comparing(Task::getId));
+        return tasks;
+    }
+
     private boolean confirm(String question) {
-        String answer = io.readString(question + " (y/N): ");
+        String answer = term.readLine(question + " (y/N): ");
         return answer.equalsIgnoreCase("y") || answer.equalsIgnoreCase("yes");
     }
 
-    /**
-     * Reads a task id and returns the task if it belongs to the current user.
-     *
-     * <p>Temporary guard: the ownership check belongs in {@code TaskService}
-     * (architecture decision D3). Once the service methods take a
-     * {@code userId}, call them directly and remove this check.</p>
-     */
-    private Task readOwnTask() {
-        String id = io.readString("Task id (e.g. T1001): ").toUpperCase();
-        Task task = taskService.getTask(id);
-        if (!task.getUserId().equals(userId())) {
-            throw new ValidationException("Task not found: " + id);
-        }
-        return task;
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text;
     }
 
-    private Category readOwnCategory(String prompt) {
-        String input = io.readString(prompt);
-        return findCategory(input).orElseThrow(
-                () -> new ValidationException("Category not found: " + input));
-    }
-
-    private Optional<Category> findCategory(String nameOrId) {
+    private Category findCategory(List<Category> categories, String nameOrId) {
         String key = nameOrId.trim();
-        return categoryService.getCategories(userId()).stream()
+        return categories.stream()
                 .filter(c -> c.getId().equalsIgnoreCase(key) || c.getName().equalsIgnoreCase(key))
-                .findFirst();
+                .findFirst()
+                .orElseThrow(() -> new ValidationException("unknown category '" + key + "'. Existing: "
+                        + (categories.isEmpty() ? "(none - create one in menu 7)"
+                        : categories.stream().map(Category::getName).collect(Collectors.joining(", ")))
+                        + ". Leave empty for none."));
+    }
+
+    private static Completer categoryCompleter(List<Category> categories) {
+        return () -> categories.stream().map(c -> new Completer.Candidate(c.getName(), c.getId())).toList();
     }
 
     private Map<String, String> categoryNames() {
@@ -530,47 +724,22 @@ public class ConsoleUI {
         return names;
     }
 
-    private Priority readPriority(String prompt, Priority whenEmpty) {
-        while (true) {
-            String raw = io.readOptionalString(prompt);
-            if (raw == null) {
-                return whenEmpty;
-            }
-            try {
-                return Priority.fromString(raw);
-            } catch (ValidationException e) {
-                io.printError(e.getMessage());
+    /** Tag names on the user's tasks, offered by Tab completion. */
+    private Set<String> knownTags() {
+        Set<String> names = new TreeSet<>();
+        for (Task t : taskService.getTasks(userId())) {
+            for (Tag tag : t.getTags()) {
+                names.add(tag.name());
             }
         }
-    }
-
-    /** Empty input returns {@code whenEmpty}; '-' returns null (no category). */
-    private String readCategoryId(String prompt, String whenEmpty) {
-        while (true) {
-            String raw = io.readOptionalString(prompt);
-            if (raw == null) {
-                return whenEmpty;
-            }
-            if (raw.equals("-")) {
-                return null;
-            }
-            Optional<Category> found = findCategory(raw);
-            if (found.isPresent()) {
-                return found.get().getId();
-            }
-            List<String> existing = categoryService.getCategories(userId()).stream()
-                    .map(Category::getName).toList();
-            io.printError("unknown category '" + raw + "'. Existing categories: "
-                    + (existing.isEmpty() ? "(none - create one in menu 7)" : String.join(", ", existing))
-                    + ". Leave empty for none.");
-        }
+        return names;
     }
 
     /** Empty input returns {@code whenEmpty}; '-' returns an empty list. */
     private List<Tag> readTags(String prompt, List<Tag> whenEmpty) {
         while (true) {
-            String raw = io.readOptionalString(prompt);
-            if (raw == null) {
+            String raw = term.readLine(prompt, Completer.of(knownTags()));
+            if (raw.isEmpty()) {
                 return whenEmpty;
             }
             if (raw.equals("-")) {
@@ -585,25 +754,31 @@ public class ConsoleUI {
                 }
                 return new ArrayList<>(tags);
             } catch (ValidationException e) {
-                io.printError(e.getMessage());
+                error(e.getMessage());
             }
         }
     }
 
-    /** Empty input keeps {@code current}; '-' clears the date. */
-    private LocalDate readOptionalDate(String prompt, LocalDate current) {
+    /**
+     * Reads a date; re-asks until the format is valid.
+     *
+     * @param current   value returned for empty input
+     * @param allowDash {@code true} if '-' clears the date
+     */
+    private LocalDate readDate(String prompt, LocalDate current, boolean allowDash) {
         while (true) {
-            String raw = io.readOptionalString(prompt);
-            if (raw == null) {
+            String raw = term.readLine(prompt);
+            if (raw.isEmpty()) {
                 return current;
             }
-            if (raw.equals("-")) {
+            if (allowDash && raw.equals("-")) {
                 return null;
             }
             try {
                 return LocalDate.parse(raw);
             } catch (DateTimeParseException e) {
-                io.printError("invalid date '" + raw + "'. Expected format YYYY-MM-DD, e.g. 2026-12-31.");
+                error("Invalid date format '" + raw + "'. Expected YYYY-MM-DD, e.g. "
+                        + LocalDate.now().plusDays(7) + ".");
             }
         }
     }
@@ -615,21 +790,29 @@ public class ConsoleUI {
     private void printTable(List<Task> tasks) {
         Map<String, String> categoryNames = categoryNames();
         String format = "%-1s %-7s %-26s %-10s %-8s %-11s %-12s %s";
-        io.print(String.format(format, "", "ID", "TITLE", "DUE", "PRIORITY", "STATUS", "CATEGORY", "TAGS"));
-        io.print(LINE);
+        print(term.style(String.format(format, "", "ID", "TITLE", "DUE", "PRIORITY", "STATUS",
+                "CATEGORY", "TAGS"), Style.BOLD));
+        print(LINE);
         for (Task t : tasks) {
-            io.print(String.format(format,
-                    isOverdue(t) ? "!" : "",
+            boolean overdue = isOverdue(t);
+            String row = String.format(format,
+                    overdue ? "!" : "",
                     t.getId(),
                     cut(t.getTitle(), 26),
                     t.getDueDate().map(LocalDate::toString).orElse("-"),
                     t.getPriority(),
                     t.getStatus(),
                     cut(t.getCategoryId().map(id -> categoryNames.getOrDefault(id, id)).orElse("-"), 12),
-                    formatTags(t.getTags(), "-")));
+                    formatTags(t.getTags(), "-"));
+            if (overdue) {
+                row = term.style(row, Style.RED);
+            } else if (t.getStatus().isTerminal()) {
+                row = term.style(row, Style.DIM);
+            }
+            print(row);
         }
-        io.print(LINE);
-        io.print(tasks.size() + (tasks.size() == 1 ? " task" : " tasks"));
+        print(LINE);
+        print(tasks.size() + (tasks.size() == 1 ? " task" : " tasks"));
     }
 
     private static String formatTags(Set<Tag> tags, String whenEmpty) {
