@@ -35,25 +35,31 @@ public class CategoryService {
         return category;
     }
 
-    public void renameCategory(String categoryId, String newName) {
+    /**
+     * Renames a category owned by {@code userId}. A category that exists but
+     * belongs to another user is reported like a missing one.
+     *
+     * @param userId     id of the logged-in user
+     * @param categoryId id of the category to rename
+     * @param newName    the new name (must not be blank, must be unique per user)
+     * @throws ValidationException if the name is blank/duplicate, or the
+     *                             category is not owned by {@code userId}
+     */
+    public void renameCategory(String userId, String categoryId, String newName) {
         if (newName == null || newName.isBlank()) {
             throw new ValidationException("Name cannot be empty");
         }
-        
-        List<Category> allCategories = categoryRepository.findAll();
-        Category target = null;
-        for (Category c : allCategories) {
-            if (c.getId().equals(categoryId)) {
-                target = c;
-                break;
-            }
+        if (userId == null || userId.isBlank()) {
+            throw new ValidationException("userId", "userId must not be blank");
         }
 
-        if (target == null) {
-            throw new ValidationException("Category not found");
-        }
+        List<Category> categories = categoryRepository.findAllByUserId(userId);
+        Category target = categories.stream()
+                .filter(c -> c.getId().equals(categoryId))
+                .findFirst()
+                .orElseThrow(() -> new ValidationException("Category not found"));
 
-        for (Category c : categoryRepository.findAllByUserId(target.getUserId())) {
+        for (Category c : categories) {
             if (!c.getId().equals(categoryId) && c.getName().equalsIgnoreCase(newName.trim())) {
                 throw new ValidationException("Category name already exists");
             }
@@ -63,7 +69,23 @@ public class CategoryService {
         categoryRepository.save(updated);
     }
 
-    public void deleteCategory(String categoryId) {
-        categoryRepository.delete(categoryId);
+    /**
+     * Deletes a category owned by {@code userId}.
+     *
+     * @param userId     id of the logged-in user
+     * @param categoryId id of the category to delete
+     * @throws ValidationException if the category is not owned by {@code userId}
+     */
+    public void deleteCategory(String userId, String categoryId) {
+        if (userId == null || userId.isBlank()) {
+            throw new ValidationException("userId", "userId must not be blank");
+        }
+
+        Category target = categoryRepository.findAllByUserId(userId).stream()
+                .filter(c -> c.getId().equals(categoryId))
+                .findFirst()
+                .orElseThrow(() -> new ValidationException("Category not found"));
+
+        categoryRepository.delete(target.getId());
     }
 }
