@@ -24,8 +24,10 @@ import java.util.stream.Stream;
 /**
  * Assignment 7: data persistence tests.
  *
- * <p>"Restart" means creating new repository objects on the same files,
- * exactly what {@code Main} does when the program is started again.</p>
+ * <p>
+ * "Restart" means creating new repository objects on the same files,
+ * exactly what {@code Main} does when the program is started again.
+ * </p>
  */
 public final class PersistenceTest extends TestCase {
 
@@ -67,7 +69,7 @@ public final class PersistenceTest extends TestCase {
         TaskService taskService2 = new TaskService(new FileTaskRepository(file("tasks.dat")), categories2);
 
         Assert.assertEquals(alice.getId(), auth2.login("alice", "secret123").getId());
-        Task loaded = taskService2.getTask(task.getId());
+        Task loaded = taskService2.getTask(alice.getId(), task.getId());
         Assert.assertEquals("Write SRS", loaded.getTitle());
         Assert.assertEquals("Chapter 1|8", loaded.getDescription().orElse(null)); // '|' escaped and restored
         Assert.assertEquals(uni.getId(), loaded.getCategoryId().orElse(null));
@@ -92,11 +94,14 @@ public final class PersistenceTest extends TestCase {
 
     // ------------------------------------------------------ id uniqueness
 
-    /** Rule 6.3.4: the id of a deleted task is not given out again, even after a restart. */
+    /**
+     * Rule 6.3.4: the id of a deleted task is not given out again, even after a
+     * restart.
+     */
     public void testIdsAreNeverReusedAfterDeleteAndRestart() {
         FileTaskRepository tasks = new FileTaskRepository(file("tasks.dat"));
-        tasks.save(Task.create(tasks.nextId(), "U1001", "first"));   // T1001
-        tasks.save(Task.create(tasks.nextId(), "U1001", "second"));  // T1002
+        tasks.save(Task.create(tasks.nextId(), "U1001", "first")); // T1001
+        tasks.save(Task.create(tasks.nextId(), "U1001", "second")); // T1002
         tasks.delete("T1002");
 
         FileTaskRepository restarted = new FileTaskRepository(file("tasks.dat"));
@@ -104,7 +109,10 @@ public final class PersistenceTest extends TestCase {
         Assert.assertEquals("T1003", restarted.nextId());
     }
 
-    /** Regression: user B's first task used to get T1001 too and overwrite user A's task. */
+    /**
+     * Regression: user B's first task used to get T1001 too and overwrite user A's
+     * task.
+     */
     public void testTwoUsersDoNotOverwriteEachOther() {
         FileTaskRepository tasks = new FileTaskRepository(file("tasks.dat"));
         FileCategoryRepository categories = new FileCategoryRepository(file("categories.dat"));
@@ -124,7 +132,10 @@ public final class PersistenceTest extends TestCase {
         Assert.assertEquals(2, new FileCategoryRepository(file("categories.dat")).findAll().size());
     }
 
-    /** Files written before the counter existed still load, and ids continue after the highest one. */
+    /**
+     * Files written before the counter existed still load, and ids continue after
+     * the highest one.
+     */
     public void testOldFileWithoutCounterStillLoads() throws IOException {
         Files.writeString(file("tasks.dat"), "# v1\n"
                 + "T1005|U1001|Old task|||MEDIUM|TODO|||2026-11-01T10:00|\n", StandardCharsets.UTF_8);
