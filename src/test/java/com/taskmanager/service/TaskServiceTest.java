@@ -37,6 +37,8 @@ public final class TaskServiceTest extends TestCase {
         Files.deleteIfExists(tempCatFile);
     }
 
+    // ------------------------------------------------------------ existing
+
     public void testCreateAndGetTask() {
         Task task = taskService.createTask("U1001", "Write SRS", "Chapter 1-8",
                 LocalDate.now().plusDays(30), Priority.HIGH, null, List.of(new Tag("design")));
@@ -68,7 +70,7 @@ public final class TaskServiceTest extends TestCase {
         Task task = taskService.createTask("U1001", "Old Title", "Old Desc",
                 null, Priority.LOW, null, List.of());
 
-        Task updated = taskService.updateTask(task.getId(), "New Title", "New Desc",
+        Task updated = taskService.updateTask("U1001", task.getId(), "New Title", "New Desc",
                 LocalDate.now().plusDays(5), Priority.URGENT, null, List.of(new Tag("newtag")));
 
         Assert.assertEquals("New Title", updated.getTitle());
@@ -83,12 +85,12 @@ public final class TaskServiceTest extends TestCase {
                 null, Priority.MEDIUM, null, List.of());
 
         // TODO -> IN_PROGRESS
-        taskService.changeStatus(task.getId(), Status.IN_PROGRESS);
-        Assert.assertEquals(Status.IN_PROGRESS, taskService.getTask(task.getId()).getStatus());
+        taskService.changeStatus("U1001", task.getId(), Status.IN_PROGRESS);
+        Assert.assertEquals(Status.IN_PROGRESS, taskService.getTask("U1001", task.getId()).getStatus());
 
         // IN_PROGRESS -> DONE
-        taskService.markAsDone(task.getId());
-        Task doneTask = taskService.getTask(task.getId());
+        taskService.markAsDone("U1001", task.getId());
+        Task doneTask = taskService.getTask("U1001", task.getId());
         Assert.assertEquals(Status.DONE, doneTask.getStatus());
         Assert.assertTrue(doneTask.getCompletedAt().isPresent());
     }
@@ -97,19 +99,92 @@ public final class TaskServiceTest extends TestCase {
         Task task = taskService.createTask("U1001", "Illegal Test", null,
                 null, Priority.MEDIUM, null, List.of());
 
-        taskService.markAsDone(task.getId());
+        taskService.markAsDone("U1001", task.getId());
 
         // DONE -> TODO is illegal
         Assert.assertThrows(ValidationException.class,
-                () -> taskService.changeStatus(task.getId(), Status.TODO));
+                () -> taskService.changeStatus("U1001", task.getId(), Status.TODO));
     }
 
     public void testDeleteTask() {
         Task task = taskService.createTask("U1001", "Delete Me", null,
                 null, Priority.MEDIUM, null, List.of());
 
-        taskService.deleteTask(task.getId());
+        taskService.deleteTask("U1001", task.getId());
 
         Assert.assertTrue(taskService.getTasks("U1001").isEmpty());
+    }
+
+    // ------------------------------------------------- ownership (D3)
+
+    public void testGetTaskRejectsOtherUser() {
+        Task task = taskService.createTask("U1001", "Private", null,
+                null, Priority.MEDIUM, null, List.of());
+
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.getTask("U1002", task.getId()));
+    }
+
+    public void testGetTaskRejectsMissingTask() {
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.getTask("U1001", "T9999"));
+    }
+
+    public void testGetTaskRejectsBlankUserId() {
+        Task task = taskService.createTask("U1001", "Private", null,
+                null, Priority.MEDIUM, null, List.of());
+
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.getTask("   ", task.getId()));
+    }
+
+    public void testUpdateTaskRejectsOtherUser() {
+        Task task = taskService.createTask("U1001", "Original", null,
+                null, Priority.MEDIUM, null, List.of());
+
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.updateTask("U1002", task.getId(), "Hacked", null,
+                        null, Priority.HIGH, null, List.of()));
+
+        Task stored = taskService.getTask("U1001", task.getId());
+        Assert.assertEquals("Original", stored.getTitle());
+        Assert.assertEquals(Priority.MEDIUM, stored.getPriority());
+    }
+
+    public void testDeleteTaskRejectsOtherUser() {
+        Task task = taskService.createTask("U1001", "Keep me", null,
+                null, Priority.MEDIUM, null, List.of());
+
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.deleteTask("U1002", task.getId()));
+
+        Assert.assertEquals(1, taskService.getTasks("U1001").size());
+    }
+
+    public void testDeleteTaskMissingThrows() {
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.deleteTask("U1001", "T9999"));
+    }
+
+    public void testChangeStatusRejectsOtherUser() {
+        Task task = taskService.createTask("U1001", "Status", null,
+                null, Priority.MEDIUM, null, List.of());
+
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.changeStatus("U1002", task.getId(), Status.IN_PROGRESS));
+
+        Assert.assertEquals(Status.TODO, taskService.getTask("U1001", task.getId()).getStatus());
+    }
+
+    public void testMarkAsDoneRejectsOtherUser() {
+        Task task = taskService.createTask("U1001", "Status", null,
+                null, Priority.MEDIUM, null, List.of());
+
+        Assert.assertThrows(ValidationException.class,
+                () -> taskService.markAsDone("U1002", task.getId()));
+
+        Task stored = taskService.getTask("U1001", task.getId());
+        Assert.assertEquals(Status.TODO, stored.getStatus());
+        Assert.assertTrue(stored.getCompletedAt().isEmpty());
     }
 }

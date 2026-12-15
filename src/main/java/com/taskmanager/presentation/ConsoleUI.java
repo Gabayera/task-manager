@@ -33,16 +33,20 @@ import java.util.stream.Collectors;
 /**
  * Text-menu user interface of the Task Manager (presentation layer).
  *
- * <p>This class only reads input, calls the services and prints results.
+ * <p>
+ * This class only reads input, calls the services and prints results.
  * It contains no business rules: validation happens in the service and
  * domain layers, and every {@link RuntimeException} they throw is turned
  * into a readable message by {@link #handleError(RuntimeException)}, so the
- * program never terminates because of bad input (NFR-07).</p>
+ * program never terminates because of bad input (NFR-07).
+ * </p>
  *
- * <p>On an interactive {@link Terminal} tasks, categories, priorities and
+ * <p>
+ * On an interactive {@link Terminal} tasks, categories, priorities and
  * statuses are chosen from arrow-key lists; on a plain terminal they are
  * typed (with Tab completion where available). Menu options whose service
- * is not implemented yet print a "not implemented yet" notice.</p>
+ * is not implemented yet print a "not implemented yet" notice.
+ * </p>
  */
 public class ConsoleUI {
 
@@ -67,7 +71,7 @@ public class ConsoleUI {
      * @param reminderService due-date reminders
      */
     public ConsoleUI(Terminal terminal, AuthService authService, TaskService taskService,
-                     CategoryService categoryService, ReminderService reminderService) {
+            CategoryService categoryService, ReminderService reminderService) {
         this.term = Objects.requireNonNull(terminal, "terminal");
         this.authService = Objects.requireNonNull(authService, "authService");
         this.taskService = Objects.requireNonNull(taskService, "taskService");
@@ -240,19 +244,22 @@ public class ConsoleUI {
         Task task = pickTask("Update which task?");
         print("");
         int choice = term.select("Update " + task.getId() + " \"" + task.getTitle() + "\" ("
-                + task.getStatus() + ")", List.of(
-                new MenuItem(1, "Edit details (title, description, due date, priority, category, tags)"),
-                new MenuItem(2, "Change status"),
-                new MenuItem(3, "Mark as done"),
-                new MenuItem(BACK, "Back")), BACK);
+                + task.getStatus() + ")",
+                List.of(
+                        new MenuItem(1, "Edit details (title, description, due date, priority, category, tags)"),
+                        new MenuItem(2, "Change status"),
+                        new MenuItem(3, "Mark as done"),
+                        new MenuItem(BACK, "Back")),
+                BACK);
         switch (choice) {
             case 1 -> editDetails(task);
             case 2 -> changeStatus(task);
             case 3 -> {
-                Task done = taskService.markAsDone(task.getId());
+                Task done = taskService.markAsDone(userId(), task.getId());
                 success("Task " + done.getId() + " is now " + done.getStatus() + ".");
             }
-            default -> { }
+            default -> {
+            }
         }
     }
 
@@ -276,7 +283,7 @@ public class ConsoleUI {
         List<Tag> tags = readTags("Tags [" + formatTags(task.getTags(), "-") + "]: ",
                 new ArrayList<>(task.getTags()));
 
-        Task updated = taskService.updateTask(task.getId(), title, description, dueDate,
+        Task updated = taskService.updateTask(userId(), task.getId(), title, description, dueDate,
                 priority, categoryId, tags);
         success("Task " + updated.getId() + " updated.");
     }
@@ -311,7 +318,7 @@ public class ConsoleUI {
                     Completer.of(names));
             target = Status.fromString(raw);
         }
-        Task updated = taskService.changeStatus(task.getId(), target);
+        Task updated = taskService.changeStatus(userId(), task.getId(), target);
         success("Task " + updated.getId() + " is now " + updated.getStatus() + ".");
     }
 
@@ -321,7 +328,7 @@ public class ConsoleUI {
             print("Nothing deleted.");
             return;
         }
-        taskService.deleteTask(task.getId());
+        taskService.deleteTask(userId(), task.getId());
         success("Task " + task.getId() + " deleted.");
     }
 
@@ -346,19 +353,20 @@ public class ConsoleUI {
             case 3 -> {
                 Category c = pickCategory("Rename which category?");
                 String newName = term.readLine("New name [" + c.getName() + "]: ");
-                categoryService.renameCategory(c.getId(), newName);
+                categoryService.renameCategory(userId(), c.getId(), newName);
                 success("Category " + c.getId() + " renamed to \"" + newName.trim() + "\".");
             }
             case 4 -> {
                 Category c = pickCategory("Delete which category?");
                 if (confirm("Delete category \"" + c.getName() + "\"?")) {
-                    categoryService.deleteCategory(c.getId());
+                    categoryService.deleteCategory(userId(), c.getId());
                     success("Category " + c.getId() + " deleted.");
                 } else {
                     print("Nothing deleted.");
                 }
             }
-            default -> { }
+            default -> {
+            }
         }
     }
 
@@ -409,12 +417,13 @@ public class ConsoleUI {
                 }
                 saveTags(task, tags);
             }
-            default -> { }
+            default -> {
+            }
         }
     }
 
     private void saveTags(Task task, Set<Tag> tags) {
-        taskService.updateTask(task.getId(), task.getTitle(), task.getDescription().orElse(null),
+        taskService.updateTask(userId(), task.getId(), task.getTitle(), task.getDescription().orElse(null),
                 task.getDueDate().orElse(null), task.getPriority(),
                 task.getCategoryId().orElse(null), new ArrayList<>(tags));
         success("Tags of " + task.getId() + ": " + formatTags(tags, "(none)"));
@@ -550,8 +559,8 @@ public class ConsoleUI {
     /**
      * Chooses the category of a task.
      *
-     * @param current  category id to keep / highlight, or {@code null}
-     * @param editing  {@code true} when updating (empty input keeps {@code current})
+     * @param current category id to keep / highlight, or {@code null}
+     * @param editing {@code true} when updating (empty input keeps {@code current})
      * @return the chosen category id, or {@code null} for none
      */
     private String chooseCategory(String current, boolean editing) {
@@ -708,7 +717,7 @@ public class ConsoleUI {
                 .findFirst()
                 .orElseThrow(() -> new ValidationException("unknown category '" + key + "'. Existing: "
                         + (categories.isEmpty() ? "(none - create one in menu 7)"
-                        : categories.stream().map(Category::getName).collect(Collectors.joining(", ")))
+                                : categories.stream().map(Category::getName).collect(Collectors.joining(", ")))
                         + ". Leave empty for none."));
     }
 
