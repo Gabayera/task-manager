@@ -74,32 +74,33 @@ public class TaskService {
         return task;
     }
 
-    public Task updateTask(String userId, String taskId, String title, String description,
+   public Task updateTask(String userId, String taskId, String title, String description,
                            LocalDate dueDate, Priority priority, String categoryId, List<Tag> tags) {
 
         Task task = getTask(userId, taskId);
         validateCategory(userId, categoryId);
 
-        if (title != null && !title.isBlank()) {
-            task.rename(title);
-        }
-        task.describe(description);
-        task.reschedule(dueDate);
-        task.reprioritize(priority);
-        task.categorize(categoryId);
-
-        // Replace tags
-        task.clearTags();
+        // Build the update on a copy: if any rule fails, the original task stays unchanged.
+        Task.Builder builder = Task.builder(task.getId(), task.getUserId(),
+                        (title != null && !title.isBlank()) ? title : task.getTitle())
+                .createdAt(task.getCreatedAt())
+                .status(task.getStatus())
+                .description(description)
+                .dueDate(dueDate)
+                .priority(priority)
+                .categoryId(categoryId);
+        task.getCompletedAt().ifPresent(builder::completedAt);
         if (tags != null) {
             for (Tag tag : tags) {
-                task.addTag(tag);
+                builder.addTag(tag);
             }
         }
 
-        taskRepository.save(task);
-        return task;
+        Task updated = builder.build();
+        taskRepository.save(updated);
+        return updated;
     }
-
+    
     public void deleteTask(String userId, String taskId) {
         Task task = getTask(userId, taskId);
         taskRepository.delete(task.getId());
